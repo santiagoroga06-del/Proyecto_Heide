@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>SafeMap — Uniminuto Perdomo</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    :root {
+      --bg: #0a0e1a; --surface: #111827; --surface2: #1a2235;
+      --border: #1f2d45; --accent: #ef4444; --accent2: #f97316;
+      --safe: #22c55e; --warn: #eab308; --danger: #ef4444;
+      --text: #e2e8f0; --muted: #64748b;
+      --font-head: 'Syne', sans-serif; --font-body: 'DM Sans', sans-serif;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height:100%; overflow:hidden; background:var(--bg); color:var(--text); font-family:var(--font-body); }
+
+    /* ═══════════════════════════════════════
+       SHARED
+    ═══════════════════════════════════════ */
+    #map { position:absolute; inset:0; z-index:1; }
+
+    .badge { display:inline-block; padding:.15rem .5rem; border-radius:4px; font-size:.65rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; margin-bottom:.3rem; }
+    .badge-celular { background:rgba(239,68,68,.2); color:var(--danger); }
+    .badge-moto    { background:rgba(249,115,22,.2); color:var(--accent2); }
+    .badge-otro    { background:rgba(100,116,139,.2); color:var(--muted); }
+
+    .reporte-card { background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:.7rem; cursor:pointer; transition:border-color .2s; position:relative; margin-bottom:.45rem; }
+    .reporte-card:hover { border-color:var(--accent); }
+    .reporte-card h4 { font-size:.8rem; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:.2rem; }
+    .reporte-meta { display:flex; gap:.6rem; font-size:.67rem; color:var(--muted); }
+    .btn-delete { position:absolute; top:.5rem; right:.5rem; background:none; border:none; color:var(--muted); cursor:pointer; font-size:.7rem; padding:2px 5px; border-radius:4px; }
+    .btn-delete:hover { color:var(--danger); }
+
+    .empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.5rem; color:var(--muted); font-size:.82rem; text-align:center; padding:2rem 1rem; }
+    .empty-state .icon { font-size:2.2rem; opacity:.3; }
+
+    .toast { position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%) translateY(80px); background:var(--surface); border:1px solid var(--border); border-left:4px solid var(--safe); border-radius:10px; padding:.7rem 1.1rem; font-size:.82rem; z-index:99999; opacity:0; transition:all .3s cubic-bezier(.34,1.56,.64,1); white-space:nowrap; }
+    .toast.show { transform:translateX(-50%) translateY(0); opacity:1; }
+    .toast.error { border-left-color:var(--danger); }
+
+    /* Modal */
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); z-index:9999; display:flex; align-items:flex-end; justify-content:center; opacity:0; pointer-events:none; transition:opacity .25s; }
+    .modal-overlay.open { opacity:1; pointer-events:all; }
+    .modal { background:var(--surface); border:1px solid var(--border); border-radius:20px 20px 0 0; width:100%; max-width:520px; padding:1.5rem 1.5rem 2rem; transform:translateY(40px); transition:transform .3s cubic-bezier(.34,1.2,.64,1); max-height:90vh; overflow-y:auto; }
+    .modal-overlay.open .modal { transform:translateY(0); }
+    .modal-handle { width:40px; height:4px; background:var(--border); border-radius:2px; margin:0 auto 1.2rem; }
+    .modal h2 { font-family:var(--font-head); font-size:1.1rem; font-weight:800; margin-bottom:1.1rem; }
+    .form-group { margin-bottom:.9rem; }
+    .form-group label { display:block; font-size:.7rem; font-weight:500; color:var(--muted); margin-bottom:.3rem; text-transform:uppercase; letter-spacing:.06em; }
+    .form-group input, .form-group select, .form-group textarea { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:9px; padding:.65rem .8rem; color:var(--text); font-family:var(--font-body); font-size:.88rem; outline:none; transition:border-color .2s; }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color:var(--accent); }
+    .form-group textarea { resize:none; height:70px; }
+    .form-row { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
+    .coords-display { background:var(--surface2); border:1px dashed var(--border); border-radius:8px; padding:.55rem .8rem; font-size:.73rem; color:var(--muted); font-family:monospace; }
+    .coords-display.has-coords { color:var(--safe); border-color:var(--safe); }
+    .modal-actions { display:flex; gap:.7rem; margin-top:1.1rem; }
+    .btn-primary { flex:1; background:var(--accent); color:#fff; border:none; padding:.72rem; border-radius:9px; font-family:var(--font-head); font-weight:700; font-size:.9rem; cursor:pointer; transition:opacity .2s; }
+    .btn-primary:hover { opacity:.87; }
+    .btn-primary:disabled { opacity:.4; cursor:not-allowed; }
+    .btn-secondary { background:var(--surface2); color:var(--text); border:1px solid var(--border); padding:.72rem 1rem; border-radius:9px; font-size:.85rem; cursor:pointer; }
+
+    /* Leaflet popup */
+    .leaflet-popup-content-wrapper { background:var(--surface)!important; border:1px solid var(--border)!important; border-radius:10px!important; color:var(--text)!important; box-shadow:0 8px 32px rgba(0,0,0,.5)!important; }
+    .leaflet-popup-tip { background:var(--surface)!important; }
+
+    /* Panic button */
+    .mob-fab-panico {
+      position:absolute; bottom:calc(var(--sheet-peek) + 5rem); right:1rem; z-index:600;
+      width:52px; height:52px;
+      background:#7f1d1d; border:2px solid #ef4444;
+      border-radius:16px; color:#fca5a5; font-size:1.2rem;
+      cursor:pointer; box-shadow:0 6px 24px rgba(239,68,68,.35);
+      display:flex; align-items:center; justify-content:center;
+      transition:transform .15s;
+    }
+    .mob-fab-panico:active { transform:scale(.93); }
+    .mob-fab-panico.activo { background:var(--accent); border-color:#fff; animation:pulsarPanico 1s infinite; }
+    .pc-btn-panico {
+      background:#7f1d1d; color:#fca5a5; border:1px solid #ef4444;
+      padding:.48rem 1rem; border-radius:8px;
+      font-family:var(--font-head); font-weight:700; font-size:.8rem;
+      cursor:pointer; transition:all .2s; display:flex; align-items:center; gap:.4rem;
+    }
+    .pc-btn-panico:hover { background:var(--accent); color:#fff; }
+    .pc-btn-panico.activo { background:var(--accent); color:#fff; animation:pulsarPanico 1s infinite; }
+
+    /* Alerta de robo */
+    .alerta-overlay {
+      position:fixed; inset:0; z-index:99999;
+      background:rgba(239,68,68,.15);
+      border:4px solid var(--accent);
+      pointer-events:none;
+      opacity:0; transition:opacity .3s;
+    }
+    .alerta-overlay.show { opacity:1; }
+    .alerta-banner {
+      position:fixed; top:0; left:0; right:0; z-index:99998;
+      background:var(--accent); color:#fff;
+      padding:.9rem 1.2rem;
+      display:flex; align-items:center; justify-content:space-between;
+      font-family:var(--font-head); font-weight:700;
+      transform:translateY(-100%); transition:transform .35s cubic-bezier(.34,1.2,.64,1);
+    }
+    .alerta-banner.show { transform:translateY(0); }
+    .alerta-banner .alerta-texto { font-size:.95rem; }
+    .alerta-banner .alerta-sub { font-size:.7rem; font-weight:400; opacity:.85; margin-top:.1rem; }
+    .alerta-banner button { background:rgba(255,255,255,.2); border:1px solid rgba(255,255,255,.4); color:#fff; padding:.35rem .8rem; border-radius:7px; font-size:.78rem; cursor:pointer; pointer-events:all; }
+
+    /* Acelerómetro status */
+    .accel-status {
+      position:absolute; bottom:calc(var(--sheet-peek) + 9rem); right:1rem; z-index:600;
+      background:rgba(17,24,39,.85); border:1px solid var(--border);
+      border-radius:10px; padding:.4rem .7rem;
+      font-size:.68rem; color:var(--muted);
+      display:none;
+    }
+    .accel-status.visible { display:block; }
+    .accel-status.alerta { border-color:var(--accent); color:#fca5a5; }
+
+    @keyframes pulsarPanico {
+      0%,100% { box-shadow:0 0 0 0 rgba(239,68,68,.6); }
+      50%      { box-shadow:0 0 0 10px rgba(239,68,68,0); }
+    }
+    .popup-inner { font-family:var(--font-body); }
+    .popup-inner h4 { font-family:var(--font-head); font-size:.88rem; font-weight:700; margin-bottom:.3rem; }
+    .popup-inner p { font-size:.75rem; color:#94a3b8; margin:.1rem 0; }
+
+    /* ═══════════════════════════════════════
+       PC — sidebar lateral
+    ═══════════════════════════════════════ */
+    .pc-layout { display:flex; flex-direction:column; height:100vh; }
+
+    .pc-header { display:flex; align-items:center; justify-content:space-between; padding:0 1.5rem; height:56px; background:var(--surface); border-bottom:1px solid var(--border); flex-shrink:0; z-index:100; }
+    .logo { display:flex; align-items:center; gap:.6rem; font-family:var(--font-head); font-size:1.2rem; font-weight:800; }
+    .logo-icon { width:32px; height:32px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:.95rem; }
+    .logo span { color:var(--accent); }
+    .header-sub { font-size:.68rem; color:var(--muted); margin-top:1px; }
+    .pc-header-right { display:flex; align-items:center; gap:1.2rem; }
+    .pc-stats { display:flex; gap:1.5rem; }
+    .stat { display:flex; flex-direction:column; align-items:flex-end; font-size:.68rem; color:var(--muted); }
+    .stat strong { font-family:var(--font-head); font-size:.95rem; font-weight:700; color:var(--text); }
+    .pc-user { font-size:.78rem; color:var(--muted); }
+    .btn-report { background:var(--accent); color:#fff; border:none; padding:.48rem 1.1rem; border-radius:8px; font-family:var(--font-head); font-weight:700; font-size:.82rem; cursor:pointer; transition:opacity .2s; }
+    .btn-report:hover { opacity:.85; }
+    .btn-logout { background:var(--surface2); color:var(--muted); border:1px solid var(--border); padding:.45rem .85rem; border-radius:7px; font-size:.75rem; cursor:pointer; }
+
+    .pc-body { display:flex; flex:1; overflow:hidden; }
+
+    .pc-sidebar { width:300px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; overflow:hidden; }
+    .sidebar-tabs { display:flex; border-bottom:1px solid var(--border); flex-shrink:0; }
+    .tab { flex:1; padding:.7rem; text-align:center; font-size:.76rem; font-weight:500; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:all .2s; }
+    .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+    .tab-content { display:none; flex-direction:column; flex:1; overflow:hidden; }
+    .tab-content.active { display:flex; }
+
+    .uni-card { margin:.7rem; background:linear-gradient(135deg,rgba(59,130,246,.15),rgba(59,130,246,.05)); border:1px solid rgba(59,130,246,.3); border-radius:10px; padding:.7rem; font-size:.73rem; flex-shrink:0; }
+    .uni-name { font-family:var(--font-head); font-weight:700; font-size:.8rem; color:#93c5fd; margin-bottom:.2rem; }
+    .uni-card p { color:var(--muted); line-height:1.5; }
+
+    .reportes-list { flex:1; overflow-y:auto; padding:0 .7rem .7rem; }
+    .reportes-list::-webkit-scrollbar { width:3px; }
+    .reportes-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+    .legend-panel { padding:.9rem; overflow-y:auto; flex:1; }
+    .legend-panel h3 { font-family:var(--font-head); font-size:.72rem; font-weight:700; margin-bottom:.6rem; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+    .legend-item { display:flex; align-items:center; gap:.65rem; padding:.4rem 0; border-bottom:1px solid var(--border); font-size:.78rem; }
+    .legend-dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
+    .zone-stat { background:var(--surface2); border-radius:8px; padding:.55rem; margin-bottom:.4rem; display:flex; justify-content:space-between; align-items:center; font-size:.76rem; }
+    .zone-stat .count { font-family:var(--font-head); font-size:.95rem; font-weight:800; }
+
+    .pc-map-wrap { flex:1; position:relative; overflow:hidden; }
+
+    .map-tip { position:absolute; bottom:1.2rem; left:50%; transform:translateX(-50%); background:rgba(10,14,26,.88); border:1px solid var(--border); backdrop-filter:blur(8px); padding:.4rem .9rem; border-radius:30px; font-size:.7rem; color:var(--muted); z-index:500; pointer-events:none; white-space:nowrap; }
+    .btn-geo { position:absolute; top:1rem; right:1rem; z-index:500; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:.5rem .85rem; color:var(--text); font-size:.78rem; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:.35rem; box-shadow:0 4px 16px rgba(0,0,0,.4); font-family:var(--font-body); transition:border-color .2s; }
+
+    /* ═══════════════════════════════════════
+       MÓVIL — mapa full + bottom sheet
+    ═══════════════════════════════════════ */
+    .mobile-layout { display:flex; flex-direction:column; height:100vh; position:relative; }
+
+    /* Top bar móvil */
+    .mob-topbar { position:absolute; top:0; left:0; right:0; z-index:500; display:flex; align-items:center; justify-content:space-between; padding:.6rem .9rem; background:linear-gradient(to bottom, rgba(10,14,26,.95), transparent); }
+    .mob-logo { display:flex; align-items:center; gap:.45rem; font-family:var(--font-head); font-size:1rem; font-weight:800; }
+    .mob-logo-icon { width:26px; height:26px; background:var(--accent); border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:.75rem; }
+    .mob-logo span { color:var(--accent); }
+    .mob-topbar-right { display:flex; align-items:center; gap:.5rem; }
+    .mob-stat-pill { background:rgba(17,24,39,.8); border:1px solid var(--border); border-radius:20px; padding:.25rem .65rem; font-size:.7rem; display:flex; align-items:center; gap:.3rem; }
+    .mob-stat-pill strong { font-family:var(--font-head); font-weight:700; color:var(--text); }
+    .mob-btn-geo { background:rgba(17,24,39,.85); border:1px solid var(--border); border-radius:8px; padding:.4rem .6rem; font-size:.75rem; cursor:pointer; color:var(--text); }
+    .mob-btn-logout { background:rgba(17,24,39,.85); border:1px solid var(--border); border-radius:8px; padding:.4rem .6rem; font-size:.75rem; cursor:pointer; color:var(--muted); }
+
+    /* Mapa full */
+    .mob-map-wrap { position:absolute; inset:0; }
+
+    /* FAB reportar */
+    .mob-fab { position:absolute; bottom:calc(var(--sheet-peek) + 1rem); right:1rem; z-index:600; width:52px; height:52px; background:var(--accent); border:none; border-radius:16px; color:#fff; font-size:1.4rem; cursor:pointer; box-shadow:0 6px 24px rgba(239,68,68,.45); display:flex; align-items:center; justify-content:center; transition:transform .15s; }
+    .mob-fab:active { transform:scale(.93); }
+
+    /* Bottom sheet */
+    :root { --sheet-peek: 80px; }
+    .mob-sheet { position:absolute; left:0; right:0; bottom:0; z-index:700; background:var(--surface); border-radius:20px 20px 0 0; border-top:1px solid var(--border); transition:transform .35s cubic-bezier(.32,1.2,.64,1); transform:translateY(calc(100% - var(--sheet-peek))); }
+    .mob-sheet.open { transform:translateY(0); }
+    .mob-sheet-handle-wrap { padding:.7rem; cursor:pointer; text-align:center; }
+    .mob-sheet-handle { width:36px; height:4px; background:var(--border); border-radius:2px; display:inline-block; }
+    .mob-sheet-header { display:flex; align-items:center; justify-content:space-between; padding:0 1rem .7rem; }
+    .mob-sheet-title { font-family:var(--font-head); font-size:.9rem; font-weight:700; }
+    .mob-sheet-tabs { display:flex; gap:.5rem; }
+    .mob-tab { padding:.3rem .7rem; border-radius:20px; font-size:.72rem; font-weight:600; cursor:pointer; border:1px solid var(--border); color:var(--muted); transition:all .2s; }
+    .mob-tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .mob-sheet-body { height:260px; overflow-y:auto; padding:0 1rem 1rem; }
+    .mob-sheet-body::-webkit-scrollbar { display:none; }
+
+    /* Ocultar según dispositivo */
+    .pc-layout   { display:none; }
+    .mobile-layout { display:flex; }
+
+    @media (min-width: 768px) {
+      .pc-layout     { display:flex; }
+      .mobile-layout { display:none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════
+     VISTA PC
+═══════════════════════════════════════════════ -->
+<div class="pc-layout" id="pc-layout">
+  <header class="pc-header">
+    <div>
+      <div class="logo"><div class="logo-icon">🛡</div>Safe<span>Map</span></div>
+      <div class="header-sub">Uniminuto Perdomo · Cra 72 #57R-41 Sur, Ciudad Bolívar</div>
+    </div>
+    <div class="pc-header-right">
+      <div class="pc-stats">
+        <div class="stat"><strong id="pc-stat-total">0</strong>reportes</div>
+        <div class="stat"><strong id="pc-stat-hoy">0</strong>hoy</div>
+      </div>
+      <span class="pc-user">👤 <span id="pc-usuario">...</span></span>
+      <button class="btn-report" onclick="abrirModal()">＋ Reportar</button>
+      <button class="pc-btn-panico" id="pc-btn-panico" onclick="activarPanico()">🆘 Pánico</button>
+      <button class="btn-logout" onclick="cerrarSesion()">Salir</button>
+    </div>
+  </header>
+
+  <div class="pc-body">
+    <aside class="pc-sidebar">
+      <div class="sidebar-tabs">
+        <div class="tab active" onclick="switchTab('reportes',this)">📋 Reportes</div>
+        <div class="tab" onclick="switchTab('leyenda',this)">🗺 Leyenda</div>
+      </div>
+
+      <div class="tab-content active" id="tab-reportes">
+        <div class="uni-card">
+          <div class="uni-name">🎓 Uniminuto Perdomo</div>
+          <p>Cra 72 #57R-41/49 Sur<br>Barrio El Perdomo · Ciudad Bolívar, Bogotá</p>
+        </div>
+        <div class="reportes-list" id="pc-reportes-list">
+          <div class="empty-state"><div class="icon">📍</div><p>Sin reportes aún</p></div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-leyenda">
+        <div class="legend-panel">
+          <h3>Tipos</h3>
+          <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div>Robo de celular</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div>Robo en moto</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#64748b"></div>Otro</div>
+          <h3 style="margin-top:1.1rem">Zonas de riesgo</h3>
+          <div class="legend-item"><div class="legend-dot" style="background:#22c55e;border-radius:3px"></div>Segura (0–1)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#eab308;border-radius:3px"></div>Alerta (2–4)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ef4444;border-radius:3px"></div>Peligrosa (5+)</div>
+          <div style="margin-top:1.1rem">
+            <h3>Estadísticas</h3>
+            <div class="zone-stat"><span>🔴 Peligrosas</span><span class="count" id="z-danger">0</span></div>
+            <div class="zone-stat"><span>🟡 Alerta</span><span class="count" id="z-warn">0</span></div>
+            <div class="zone-stat"><span>🟢 Seguras</span><span class="count" id="z-safe">0</span></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="pc-map-wrap">
+      <div id="map-pc" style="position:absolute;inset:0;z-index:1;"></div>
+      <div class="map-tip">Haz clic en el mapa para registrar un incidente</div>
+      <button class="btn-geo" id="btn-geo-pc" onclick="localizarme('pc')">📍 Mi ubicación</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     VISTA MÓVIL
+═══════════════════════════════════════════════ -->
+<div class="mobile-layout" id="mobile-layout">
+  <!-- Mapa full screen -->
+  <div class="mob-map-wrap">
+    <div id="map-mob" style="position:absolute;inset:0;z-index:1;"></div>
+  </div>
+
+  <!-- Top bar -->
+  <div class="mob-topbar">
+    <div class="mob-logo"><div class="mob-logo-icon">🛡</div>Safe<span>Map</span></div>
+    <div class="mob-topbar-right">
+      <div class="mob-stat-pill"><strong id="mob-stat-total">0</strong> reportes</div>
+      <button class="mob-btn-geo" id="btn-geo-mob" onclick="localizarme('mob')">📍</button>
+      <button class="mob-btn-logout" onclick="cerrarSesion()">✕ Salir</button>
+    </div>
+  </div>
+
+  <!-- FAB reportar -->
+  <button class="mob-fab" onclick="abrirModal()" title="Reportar incidente">＋</button>
+
+  <!-- FAB pánico -->
+  <button class="mob-fab-panico" id="mob-btn-panico" onclick="activarPanico()" title="Botón de pánico">🆘</button>
+
+  <!-- Status acelerómetro -->
+  <div class="accel-status" id="accel-status">📳 Vigilando movimiento</div>
+
+  <!-- Bottom sheet -->
+  <div class="mob-sheet" id="mob-sheet">
+    <div class="mob-sheet-handle-wrap" onclick="toggleSheet()">
+      <span class="mob-sheet-handle"></span>
+    </div>
+    <div class="mob-sheet-header">
+      <span class="mob-sheet-title">Reportes de la zona</span>
+      <div class="mob-sheet-tabs">
+        <div class="mob-tab active" onclick="switchMobTab('lista',this)">Lista</div>
+        <div class="mob-tab" onclick="switchMobTab('alertas',this)">🚨 Alertas <span id="mob-alerta-badge" style="display:none;background:var(--accent);color:#fff;font-size:.6rem;padding:1px 5px;border-radius:10px;margin-left:2px">0</span></div>
+        <div class="mob-tab" onclick="switchMobTab('info',this)">Info</div>
+      </div>
+    </div>
+    <div class="mob-sheet-body">
+      <div id="mob-lista">
+        <div class="empty-state"><div class="icon">📍</div><p>Sin reportes aún</p><p style="font-size:.7rem">Toca el mapa para registrar uno</p></div>
+      </div>
+      <div id="mob-alertas" style="display:none;">
+        <div id="mob-alertas-list">
+          <div class="empty-state"><div class="icon">🚨</div><p>Sin alertas registradas</p><p style="font-size:.7rem">Las alertas del botón de pánico aparecerán aquí</p></div>
+        </div>
+      </div>
+
+      <div id="mob-info" style="display:none;">
+        <div style="font-size:.8rem;color:var(--muted);margin-bottom:.75rem;">📍 Uniminuto Perdomo<br>Cra 72 #57R-41/49 Sur · Ciudad Bolívar</div>
+        <div class="zone-stat"><span>🔴 Zonas peligrosas</span><span class="count" id="mob-z-danger">0</span></div>
+        <div class="zone-stat"><span>🟡 Alerta</span><span class="count" id="mob-z-warn">0</span></div>
+        <div class="zone-stat"><span>🟢 Seguras</span><span class="count" id="mob-z-safe">0</span></div>
+        <div style="margin-top:.75rem;font-size:.72rem;color:var(--muted);">
+          <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.3rem;"><span style="width:10px;height:10px;border-radius:50%;background:#ef4444;display:inline-block"></span>Robo de celular</div>
+          <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.3rem;"><span style="width:10px;height:10px;border-radius:50%;background:#f97316;display:inline-block"></span>Robo en moto</div>
+          <div style="display:flex;align-items:center;gap:.5rem;"><span style="width:10px;height:10px;border-radius:50%;background:#64748b;display:inline-block"></span>Otro</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal (compartido) -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <h2>🚨 Registrar incidente</h2>
+    <div class="form-group">
+      <label>Tipo de robo</label>
+      <select id="f-tipo">
+        <option value="Robo de celular">📱 Robo de celular</option>
+        <option value="Robo en moto">🏍 Robo en moto</option>
+        <option value="Otro">⚠️ Otro</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Fecha</label><input type="date" id="f-fecha"/></div>
+      <div class="form-group"><label>Hora</label><input type="time" id="f-hora"/></div>
+    </div>
+    <div class="form-group">
+      <label>Descripción (opcional)</label>
+      <textarea id="f-desc" placeholder="¿Qué ocurrió?"></textarea>
+    </div>
+    <div class="form-group">
+      <label>Ubicación</label>
+      <div class="coords-display" id="coords-display">Toca el mapa para seleccionar la ubicación</div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="cerrarModal()">Cancelar</button>
+      <button class="btn-primary" id="btn-guardar" onclick="guardarReporte()" disabled>Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Alerta robo -->
+<div class="alerta-overlay" id="alerta-overlay"></div>
+<div class="alerta-banner" id="alerta-banner">
+  <div>
+    <div class="alerta-texto">🚨 ¡Posible robo detectado!</div>
+    <div class="alerta-sub" id="alerta-sub">Reporte registrado automáticamente con tu ubicación</div>
+  </div>
+  <button onclick="cerrarAlerta()">Descartar</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // ── Detectar dispositivo ──────────────────────────────────
+  const esMobile = window.innerWidth < 768;
+
+  // ── Constantes ────────────────────────────────────────────
+  const UNI_LAT = 4.593524;
+  const UNI_LNG = -74.167388;
+  const ZONA = [
+    [4.5955, -74.1682],
+    [4.5955, -74.1666],
+    [4.5915, -74.1666],
+    [4.5915, -74.1682],
+  ];
+  const MAX_BOUNDS = L.latLngBounds([4.5910,-74.1690],[4.5960,-74.1660]);
+
+  // ── Validar si un punto está dentro de la zona ────────────
+  function dentroDeZona(lat, lng) {
+    // Ray casting algorithm para polígono
+    let dentro = false;
+    for (let i = 0, j = ZONA.length - 1; i < ZONA.length; j = i++) {
+      const xi = ZONA[i][0], yi = ZONA[i][1];
+      const xj = ZONA[j][0], yj = ZONA[j][1];
+      const intersecta = ((yi > lng) !== (yj > lng)) &&
+        (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi);
+      if (intersecta) dentro = !dentro;
+    }
+    return dentro;
+  }
+
+  function mostrarErrorZona() {
+    showToast('⛔ Solo puedes reportar dentro de la zona delimitada', true);
+    // Parpadear el borde de la zona
+    if (window._zonaPoligono) {
+      let parpadeos = 0;
+      const interval = setInterval(() => {
+        parpadeos++;
+        window._zonaPoligono.setStyle({ color: parpadeos % 2 === 0 ? '#3b82f6' : '#ef4444', weight: parpadeos % 2 === 0 ? 2.5 : 4 });
+        if (parpadeos >= 6) { clearInterval(interval); window._zonaPoligono.setStyle({ color: '#3b82f6', weight: 2.5 }); }
+      }, 250);
+    }
+  }
+
+  // ── Estado ────────────────────────────────────────────────
+  let reportes = [];
+  let marcadores = {};
+  let heatCircles = [];
+  let pendingLatLng = null;
+  let tempMarker = null;
+  let userMarker = null;
+  let userCircle = null;
+  let watchId = null;
+  let mapInstance = null;
+
+  // ── Iniciar mapa según dispositivo ───────────────────────
+  function initMap() {
+    const mapId = esMobile ? 'map-mob' : 'map-pc';
+    mapInstance = L.map(mapId, {
+      center: [UNI_LAT, UNI_LNG],
+      zoom: 18, maxZoom: 20, minZoom: 17,
+      maxBounds: MAX_BOUNDS,
+      maxBoundsViscosity: 1.0,
+      zoomControl: !esMobile,
+    });
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '© OpenStreetMap © CARTO', maxZoom: 20,
+    }).addTo(mapInstance);
+
+    const zona = L.polygon(ZONA, {
+      color: '#3b82f6', weight: 2.5, fill: false, dashArray: '8 5',
+    }).addTo(mapInstance);
+    window._zonaPoligono = zona;
+
+    mapInstance.fitBounds(zona.getBounds(), { padding: [20, 20] });
+
+    const uniIcon = L.divIcon({
+      className: '',
+      html: `<div style="background:#3b82f6;color:white;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:6px;border:2px solid white;white-space:nowrap;box-shadow:0 2px 10px rgba(59,130,246,.6);font-family:sans-serif">🎓 Uniminuto</div>`,
+      iconAnchor: [44, 13],
+    });
+    L.marker([UNI_LAT, UNI_LNG], { icon: uniIcon }).addTo(mapInstance)
+      .bindPopup(`<div class="popup-inner"><h4>🎓 Uniminuto Perdomo</h4><p>Cra 72 #57R-41/49 Sur</p><p>Barrio El Perdomo · Ciudad Bolívar</p></div>`);
+
+    // Click en mapa
+    mapInstance.on('click', (e) => {
+      if (!dentroDeZona(e.latlng.lat, e.latlng.lng)) {
+        mostrarErrorZona();
+        // Mostrar marcador rojo temporal fuera de zona
+        if (tempMarker) mapInstance.removeLayer(tempMarker);
+        tempMarker = L.circleMarker(e.latlng, {
+          radius: 9, color: '#6b7280', weight: 2, fillColor: '#6b7280', fillOpacity: .3,
+        }).addTo(mapInstance);
+        setTimeout(() => { if (tempMarker) { mapInstance.removeLayer(tempMarker); tempMarker = null; } }, 1500);
+        return;
+      }
+      pendingLatLng = e.latlng;
+      if (tempMarker) mapInstance.removeLayer(tempMarker);
+      tempMarker = L.circleMarker(e.latlng, {
+        radius: 9, color: '#ef4444', weight: 2, fillColor: '#ef4444', fillOpacity: .4,
+      }).addTo(mapInstance);
+      const cd = document.getElementById('coords-display');
+      cd.textContent = `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
+      cd.classList.add('has-coords');
+      document.getElementById('btn-guardar').disabled = false;
+      if (!document.getElementById('modal-overlay').classList.contains('open')) abrirModal();
+    });
+
+    // Auto-localizar
+    if (navigator.geolocation) setTimeout(() => localizarme(esMobile ? 'mob' : 'pc'), 900);
+  }
+
+  // ── Geolocalización ───────────────────────────────────────
+  function localizarme(tipo) {
+    const btnId = tipo === 'mob' ? 'btn-geo-mob' : 'btn-geo-pc';
+    const btn = document.getElementById(btnId);
+    if (!navigator.geolocation) { showToast('Geolocalización no disponible', true); return; }
+    if (btn) { btn.textContent = tipo === 'mob' ? '⏳' : '⏳ Buscando...'; btn.disabled = true; }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng, accuracy: acc } = pos.coords;
+        if (userMarker) mapInstance.removeLayer(userMarker);
+        if (userCircle) mapInstance.removeLayer(userCircle);
+
+        userCircle = L.circle([lat,lng], { radius:acc, color:'#3b82f6', weight:1, fillColor:'#3b82f6', fillOpacity:.1 }).addTo(mapInstance);
+        const myIcon = L.divIcon({
+          className:'',
+          html:`<div style="width:15px;height:15px;background:#3b82f6;border:3px solid white;border-radius:50%;box-shadow:0 0 0 4px rgba(59,130,246,.3)"></div>`,
+          iconSize:[15,15], iconAnchor:[7,7],
+        });
+        userMarker = L.marker([lat,lng],{icon:myIcon}).addTo(mapInstance)
+          .bindPopup(`<div class="popup-inner"><h4>📍 Tu ubicación</h4><p>Precisión: ±${Math.round(acc)}m</p></div>`)
+          .openPopup();
+
+        mapInstance.flyTo([lat,lng], 18, {duration:1.1});
+        if (btn) { btn.textContent = tipo==='mob' ? '📍' : '📍 Mi ubicación'; btn.disabled = false; btn.style.borderColor='var(--safe)'; btn.style.color='var(--safe)'; }
+        showToast('✅ Ubicación encontrada');
+
+        if (watchId) navigator.geolocation.clearWatch(watchId);
+        watchId = navigator.geolocation.watchPosition((p) => {
+          if (userMarker) userMarker.setLatLng([p.coords.latitude, p.coords.longitude]);
+          if (userCircle) { userCircle.setLatLng([p.coords.latitude, p.coords.longitude]); userCircle.setRadius(p.coords.accuracy); }
+        }, null, { enableHighAccuracy:true, maximumAge:5000 });
+      },
+      (err) => {
+        if (btn) { btn.textContent = tipo==='mob' ? '📍' : '📍 Mi ubicación'; btn.disabled = false; }
+        const msgs = { 1:'Permiso denegado. Actívalo en tu navegador.', 2:'No se pudo obtener la ubicación.', 3:'Tiempo de espera agotado.' };
+        showToast(msgs[err.code]||'Error de geolocalización', true);
+      },
+      { enableHighAccuracy:true, timeout:10000, maximumAge:0 }
+    );
+  }
+
+  // ── Modal ─────────────────────────────────────────────────
+  function abrirModal() {
+    document.getElementById('f-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+  function cerrarModal() {
+    document.getElementById('modal-overlay').classList.remove('open');
+    if (tempMarker) { mapInstance.removeLayer(tempMarker); tempMarker = null; }
+    pendingLatLng = null;
+    document.getElementById('btn-guardar').disabled = true;
+    document.getElementById('coords-display').textContent = 'Toca el mapa para seleccionar la ubicación';
+    document.getElementById('coords-display').classList.remove('has-coords');
+    document.getElementById('f-desc').value = '';
+  }
+
+  // ── Guardar reporte ───────────────────────────────────────
+  async function guardarReporte() {
+    if (!pendingLatLng) { showToast('Selecciona una ubicación', true); return; }
+    if (!dentroDeZona(pendingLatLng.lat, pendingLatLng.lng)) {
+      mostrarErrorZona(); return;
+    }
+    try {
+      const res = await fetch('/api/reportes', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          lat: pendingLatLng.lat, lng: pendingLatLng.lng,
+          tipo: document.getElementById('f-tipo').value,
+          descripcion: document.getElementById('f-desc').value,
+          fecha: document.getElementById('f-fecha').value,
+          hora: document.getElementById('f-hora').value,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) { cerrarModal(); await cargarReportes(); showToast('✅ Reporte guardado'); }
+    } catch { showToast('Error al guardar', true); }
+  }
+
+  // ── Cargar reportes ───────────────────────────────────────
+  async function cargarReportes() {
+    try { const r = await fetch('/api/reportes'); reportes = await r.json(); }
+    catch { reportes = []; }
+    renderReportes();
+    renderMarcadores();
+    actualizarStats();
+    // Refrescar alertas si el tab está visible
+    const alertasPanel = document.getElementById('mob-alertas');
+    if (alertasPanel && alertasPanel.style.display === 'block') cargarAlertasDesdeDB();
+  }
+
+  function tarjetaHTML(r) {
+    const bc = r.tipo==='Robo de celular'?'badge-celular':r.tipo==='Robo en moto'?'badge-moto':'badge-otro';
+    return `<div class="reporte-card" onclick="flyTo(${r.lat},${r.lng},${r.id})">
+      <button class="btn-delete" onclick="eliminarReporte(event,${r.id})">✕</button>
+      <span class="badge ${bc}">${r.tipo}</span>
+      <h4>${r.descripcion||'Sin descripción'}</h4>
+      <div class="reporte-meta"><span>📅 ${r.fecha||'—'}</span><span>🕐 ${r.hora||'—'}</span></div>
+    </div>`;
+  }
+
+  function renderReportes() {
+    const html = reportes.length
+      ? [...reportes].reverse().map(tarjetaHTML).join('')
+      : `<div class="empty-state"><div class="icon">📍</div><p>Sin reportes aún</p></div>`;
+    const pcList = document.getElementById('pc-reportes-list');
+    const mobList = document.getElementById('mob-lista');
+    if (pcList) pcList.innerHTML = html;
+    if (mobList) mobList.innerHTML = html;
+  }
+
+  function renderMarcadores() {
+    Object.values(marcadores).forEach(m => mapInstance.removeLayer(m));
+    marcadores = {};
+    heatCircles.forEach(c => mapInstance.removeLayer(c));
+    heatCircles = [];
+
+    const zonas = {};
+    reportes.forEach(r => {
+      const key = `${Math.floor(r.lat/0.001)}_${Math.floor(r.lng/0.001)}`;
+      zonas[key] = (zonas[key]||0)+1;
+    });
+    Object.entries(zonas).forEach(([key,count]) => {
+      const [li,lo] = key.split('_').map(Number);
+      const color = count>=5?'#ef4444':count>=2?'#eab308':'#22c55e';
+      const c = L.circle([li*0.001+0.0005,lo*0.001+0.0005],{radius:80,color,weight:1,fillColor:color,fillOpacity:.2}).addTo(mapInstance);
+      heatCircles.push(c);
+    });
+
+    reportes.forEach(r => {
+      const color = r.tipo==='Robo de celular'?'#ef4444':r.tipo==='Robo en moto'?'#f97316':'#64748b';
+      const icon = L.divIcon({
+        className:'',
+        html:`<div style="width:11px;height:11px;background:${color};border:2px solid white;border-radius:50%;box-shadow:0 0 6px ${color}88"></div>`,
+        iconSize:[11,11], iconAnchor:[5,5],
+      });
+      const m = L.marker([r.lat,r.lng],{icon}).addTo(mapInstance)
+        .bindPopup(`<div class="popup-inner"><h4>${r.tipo}</h4><p>${r.descripcion||'Sin descripción'}</p><p>📅 ${r.fecha||'—'} 🕐 ${r.hora||'—'}</p><p style="font-size:.65rem;font-family:monospace;color:#475569">Reportado por: ${r.username||'—'}</p></div>`,{maxWidth:200});
+      marcadores[r.id] = m;
+    });
+
+    const counts = Object.values(zonas);
+    ['danger','warn','safe'].forEach(k => {
+      const val = k==='danger'?counts.filter(c=>c>=5).length:k==='warn'?counts.filter(c=>c>=2&&c<5).length:counts.filter(c=>c<2).length;
+      document.querySelectorAll(`#z-${k}, #mob-z-${k}`).forEach(el => el.textContent = val);
+    });
+  }
+
+  function actualizarStats() {
+    const hoy = new Date().toISOString().split('T')[0];
+    const hoyCount = reportes.filter(r=>r.fecha===hoy).length;
+    document.querySelectorAll('#pc-stat-total, #mob-stat-total').forEach(el => el.textContent = reportes.length);
+    const pcHoy = document.getElementById('pc-stat-hoy');
+    if (pcHoy) pcHoy.textContent = hoyCount;
+  }
+
+  function flyTo(lat, lng, id) {
+    mapInstance.flyTo([lat,lng], 18, {duration:.7});
+    if (esMobile) closeSheet();
+    setTimeout(()=>marcadores[id]?.openPopup(), 800);
+  }
+
+  async function eliminarReporte(e, id) {
+    e.stopPropagation();
+    try { await fetch(`/api/reportes/${id}`,{method:'DELETE'}); await cargarReportes(); showToast('Reporte eliminado'); }
+    catch { showToast('Error al eliminar', true); }
+  }
+
+  // ── Tabs PC ───────────────────────────────────────────────
+  function switchTab(name, el) {
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById(`tab-${name}`).classList.add('active');
+  }
+
+  // ── Bottom sheet móvil ────────────────────────────────────
+  let sheetOpen = false;
+  function toggleSheet() {
+    sheetOpen = !sheetOpen;
+    document.getElementById('mob-sheet').classList.toggle('open', sheetOpen);
+    if (sheetOpen) {
+      // Si el tab activo es alertas, recargar
+      const activeTab = document.querySelector('.mob-tab.active');
+      if (activeTab && activeTab.textContent.includes('Alerta')) cargarAlertasDesdeDB();
+    }
+  }
+  function closeSheet() {
+    sheetOpen = false;
+    document.getElementById('mob-sheet').classList.remove('open');
+  }
+  function switchMobTab(name, el) {
+    document.querySelectorAll('.mob-tab').forEach(t=>t.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('mob-lista').style.display    = name==='lista'   ?'block':'none';
+    document.getElementById('mob-alertas').style.display  = name==='alertas' ?'block':'none';
+    document.getElementById('mob-info').style.display     = name==='info'    ?'block':'none';
+    if (name === 'alertas') {
+      const badge = document.getElementById('mob-alerta-badge');
+      if (badge) badge.style.display = 'none';
+      cargarAlertasDesdeDB();
+    }
+  }
+
+  async function cargarAlertasDesdeDB() {
+    // Cargar todos los reportes tipo alerta/panico desde la DB
+    try {
+      const res = await fetch('/api/reportes');
+      const todos = await res.json();
+      const alertas = todos.filter(r =>
+        r.descripcion && (
+          r.descripcion.includes('pánico') ||
+          r.descripcion.includes('panico') ||
+          r.descripcion.includes('Botón') ||
+          r.descripcion.includes('brusco') ||
+          r.descripcion.includes('jalón')
+        )
+      );
+      renderAlertasDesdeDB(alertas);
+    } catch { renderAlertasDesdeDB([]); }
+  }
+
+  function renderAlertasDesdeDB(alertas) {
+    const el = document.getElementById('mob-alertas-list');
+    if (!el) return;
+
+    // Combinar alertas de la DB con las de la sesión actual (sin duplicar)
+    const dbIds = new Set(alertas.map(a => String(a.id)));
+    const sesionFiltradas = alertasRegistradas.filter(a => !dbIds.has(String(a.id)));
+
+    const todas = [
+      ...sesionFiltradas,
+      ...alertas.map(a => ({
+        descripcion: a.descripcion,
+        lat: a.lat, lng: a.lng,
+        hora: a.hora || '—',
+        fecha: a.fecha || '—',
+        id: a.id,
+        username: a.username || '—'
+      }))
+    ];
+
+    if (!todas.length) {
+      el.innerHTML = '<div class="empty-state"><div class="icon">🚨</div><p>Sin alertas registradas</p><p style="font-size:.7rem">Las alertas del botón de pánico aparecerán aquí</p></div>';
+      return;
+    }
+
+    el.innerHTML = todas.map((a, i) => `
+      <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);border-radius:10px;padding:.7rem;margin-bottom:.45rem;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.3rem;">
+          <span style="background:rgba(239,68,68,.2);color:#fca5a5;font-size:.65rem;font-weight:700;padding:.15rem .5rem;border-radius:4px;text-transform:uppercase;">🚨 ALERTA #${todas.length - i}</span>
+          <span style="font-size:.65rem;color:var(--muted)">${a.hora}</span>
+        </div>
+        <div style="font-size:.8rem;font-weight:500;margin-bottom:.2rem;">${a.descripcion}</div>
+        <div style="font-size:.68rem;color:var(--muted);">📅 ${a.fecha} &nbsp;👤 ${a.username||'—'}</div>
+        <button onclick="flyTo(${a.lat},${a.lng},null)" style="margin-top:.45rem;background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.3);color:#fca5a5;font-size:.7rem;padding:.3rem .65rem;border-radius:6px;cursor:pointer;width:100%;">📍 Ver en mapa</button>
+      </div>`).join('');
+  }
+
+  // ── Toast ─────────────────────────────────────────────────
+  function showToast(msg, error=false) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast'+(error?' error':'')+' show';
+    setTimeout(()=>t.classList.remove('show'), 3000);
+  }
+
+  // ── Cerrar modal al tocar fuera ───────────────────────────
+  document.getElementById('modal-overlay').addEventListener('click', e=>{
+    if (e.target===e.currentTarget) cerrarModal();
+  });
+
+  // ── Sesión ────────────────────────────────────────────────
+  fetch('/api/sesion').then(r=>r.json()).then(d=>{
+    if (!d.logueado) { window.location.href='/'; return; }
+    const pcU = document.getElementById('pc-usuario');
+    if (pcU) pcU.textContent = d.username;
+  });
+
+  async function cerrarSesion() {
+    await fetch('/api/logout',{method:'POST'});
+    window.location.href='/';
+  }
+
+  // ── Init ──────────────────────────────────────────────────
+  initMap();
+  cargarReportes();
+
+  // ═══════════════════════════════════════════════════════
+  // BOTÓN DE PÁNICO
+  // ═══════════════════════════════════════════════════════
+  let panicoCooldown = false;
+  let alertasRegistradas = [];
+
+  function agregarAlertaMobil(descripcion, lat, lng, hora) {
+    alertasRegistradas.unshift({ descripcion, lat, lng, hora, fecha: new Date().toLocaleDateString('es-CO') });
+    renderAlertasMobil();
+    // Mostrar badge en tab
+    const badge = document.getElementById('mob-alerta-badge');
+    if (badge) {
+      badge.style.display = 'inline';
+      badge.textContent = alertasRegistradas.length;
+    }
+    // Abrir sheet automáticamente en tab alertas
+    const mobSheet = document.getElementById('mob-sheet');
+    if (mobSheet && !mobSheet.classList.contains('open')) {
+      mobSheet.classList.add('open');
+      sheetOpen = true;
+    }
+    // Cambiar al tab alertas
+    const tabs = document.querySelectorAll('.mob-tab');
+    tabs.forEach(t => t.classList.remove('active'));
+    tabs[1].classList.add('active');
+    document.getElementById('mob-lista').style.display   = 'none';
+    document.getElementById('mob-alertas').style.display = 'block';
+    document.getElementById('mob-info').style.display    = 'none';
+  }
+
+  function renderAlertasMobil() {
+    const el = document.getElementById('mob-alertas-list');
+    if (!el) return;
+    if (!alertasRegistradas.length) {
+      el.innerHTML = '<div class="empty-state"><div class="icon">🚨</div><p>Sin alertas</p></div>';
+      return;
+    }
+    el.innerHTML = alertasRegistradas.map((a, i) => `
+      <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);border-radius:10px;padding:.7rem;margin-bottom:.45rem;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.3rem;">
+          <span style="background:rgba(239,68,68,.2);color:#fca5a5;font-size:.65rem;font-weight:700;padding:.15rem .5rem;border-radius:4px;text-transform:uppercase;">🚨 ALERTA #${alertasRegistradas.length - i}</span>
+          <span style="font-size:.65rem;color:var(--muted)">${a.hora}</span>
+        </div>
+        <div style="font-size:.8rem;font-weight:500;margin-bottom:.2rem;">${a.descripcion}</div>
+        <div style="font-size:.68rem;color:var(--muted);">📅 ${a.fecha} &nbsp; 📍 ${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}</div>
+        <button onclick="flyTo(${a.lat},${a.lng},null)" style="margin-top:.45rem;background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.3);color:#fca5a5;font-size:.7rem;padding:.3rem .65rem;border-radius:6px;cursor:pointer;width:100%;">Ver en mapa</button>
+      </div>`).join('');
+  }
+
+  async function activarPanico() {
+    if (panicoCooldown) { showToast("Espera unos segundos antes de volver a activar", true); return; }
+
+    // Desbloquear audio inmediatamente al tocar (requerido por móvil)
+    getAudioCtx();
+
+    // Activar visual en botones
+    document.querySelectorAll("#mob-btn-panico, #pc-btn-panico").forEach(b => b.classList.add("activo"));
+    panicoCooldown = true;
+    setTimeout(() => {
+      panicoCooldown = false;
+      document.querySelectorAll("#mob-btn-panico, #pc-btn-panico").forEach(b => b.classList.remove("activo"));
+    }, 8000);
+
+    // Sonido y alerta visual INMEDIATAMENTE — no esperar al GPS ni a la red
+    reproducirAlerta();
+    mostrarAlerta("Botón de pánico activado");
+    if (navigator.vibrate) navigator.vibrate([300,100,300,100,500]);
+
+    // Intentar guardar en BD con o sin GPS
+    const ahora = new Date();
+    const fecha = ahora.toISOString().split("T")[0];
+    const hora  = ahora.toTimeString().slice(0,5);
+
+    if (navigator.geolocation) {
+      // Timeout corto para no bloquear
+      const gpsTimeout = setTimeout(async () => {
+        // Sin GPS en 3 segundos: guardar en centro de zona
+        await _guardarPanico(UNI_LAT, UNI_LNG, "Botón de pánico (sin GPS)", fecha, hora);
+      }, 3000);
+
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        clearTimeout(gpsTimeout);
+        const lat = dentroDeZona(pos.coords.latitude, pos.coords.longitude)
+          ? pos.coords.latitude : UNI_LAT;
+        const lng = dentroDeZona(pos.coords.latitude, pos.coords.longitude)
+          ? pos.coords.longitude : UNI_LNG;
+        await _guardarPanico(lat, lng, "Botón de pánico activado", fecha, hora);
+      }, async () => {
+        clearTimeout(gpsTimeout);
+        await _guardarPanico(UNI_LAT, UNI_LNG, "Botón de pánico (sin GPS)", fecha, hora);
+      }, { enableHighAccuracy: false, timeout: 3000, maximumAge: 30000 });
+    } else {
+      await _guardarPanico(UNI_LAT, UNI_LNG, "Botón de pánico activado", fecha, hora);
+    }
+  }
+
+  async function _guardarPanico(lat, lng, descripcion, fecha, hora) {
+    try {
+      const res = await fetch("/api/reportes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat, lng, tipo: "Robo de celular", descripcion, fecha, hora }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        agregarAlertaMobil(descripcion, lat, lng, hora);
+        await cargarReportes();
+        showToast("✅ Alerta registrada en el mapa");
+      } else {
+        showToast("Alerta sonó pero no se pudo guardar: " + (data.error||''), true);
+      }
+    } catch {
+      showToast("Sin conexión — alerta sonó pero no se guardó", true);
+    }
+  }
+
+  async function registrarAlerta(lat, lng, descripcion) {
+    const ahora = new Date();
+    const fecha = ahora.toISOString().split("T")[0];
+    const hora  = ahora.toTimeString().slice(0,5);
+    reproducirAlerta();
+    mostrarAlerta(descripcion);
+    if (navigator.vibrate) navigator.vibrate([300,100,300,100,500]);
+    await _guardarPanico(lat, lng, descripcion, fecha, hora);
+  }
+
+  function mostrarAlerta(motivo) {
+    document.getElementById("alerta-sub").textContent = motivo + " — " + new Date().toLocaleTimeString();
+    document.getElementById("alerta-overlay").classList.add("show");
+    document.getElementById("alerta-banner").classList.add("show");
+    // Vibrar si disponible
+    if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 500]);
+    setTimeout(cerrarAlerta, 8000);
+  }
+
+  function cerrarAlerta() {
+    document.getElementById("alerta-overlay").classList.remove("show");
+    document.getElementById("alerta-banner").classList.remove("show");
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // ALERTA SONORA (Web Audio API)
+  // ═══════════════════════════════════════════════════════
+
+  // Crear AudioContext único y reanudarlo con interacción del usuario
+  let audioCtx = null;
+
+  function getAudioCtx() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    // En móvil el contexto queda suspendido hasta interacción
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  // Desbloquear audio con el primer toque del usuario
+  document.addEventListener('touchstart', () => { getAudioCtx(); }, { once: true });
+  document.addEventListener('click',      () => { getAudioCtx(); }, { once: true });
+
+  function reproducirAlerta() {
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+
+      // Compresor para maximizar volumen percibido
+      const compresor = ctx.createDynamicsCompressor();
+      compresor.threshold.value = -6;
+      compresor.knee.value = 0;
+      compresor.ratio.value = 20;
+      compresor.attack.value = 0;
+      compresor.release.value = 0.1;
+      compresor.connect(ctx.destination);
+
+      // Gain maestro al máximo
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 3.0;
+      masterGain.connect(compresor);
+
+      function sonar(inicio, frecBase, duracion) {
+        // Capa 1: onda cuadrada grave principal
+        const osc1 = ctx.createOscillator();
+        const g1   = ctx.createGain();
+        osc1.type = "square";
+        osc1.frequency.setValueAtTime(frecBase, ctx.currentTime + inicio);
+        osc1.frequency.setValueAtTime(frecBase * 0.75, ctx.currentTime + inicio + duracion * 0.5);
+        g1.gain.setValueAtTime(1.5, ctx.currentTime + inicio);
+        g1.gain.setValueAtTime(1.5, ctx.currentTime + inicio + duracion * 0.8);
+        g1.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + inicio + duracion);
+        osc1.connect(g1); g1.connect(masterGain);
+        osc1.start(ctx.currentTime + inicio);
+        osc1.stop(ctx.currentTime + inicio + duracion);
+
+        // Capa 2: onda de sierra para cuerpo y volumen
+        const osc2 = ctx.createOscillator();
+        const g2   = ctx.createGain();
+        osc2.type = "sawtooth";
+        osc2.frequency.setValueAtTime(frecBase * 1.5, ctx.currentTime + inicio);
+        osc2.frequency.setValueAtTime(frecBase, ctx.currentTime + inicio + duracion * 0.5);
+        g2.gain.setValueAtTime(1.0, ctx.currentTime + inicio);
+        g2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + inicio + duracion);
+        osc2.connect(g2); g2.connect(masterGain);
+        osc2.start(ctx.currentTime + inicio);
+        osc2.stop(ctx.currentTime + inicio + duracion);
+
+        // Capa 3: sub-bass muy grave para sentir en el altavoz
+        const osc3 = ctx.createOscillator();
+        const g3   = ctx.createGain();
+        osc3.type = "sine";
+        osc3.frequency.setValueAtTime(frecBase * 0.5, ctx.currentTime + inicio);
+        g3.gain.setValueAtTime(2.0, ctx.currentTime + inicio);
+        g3.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + inicio + duracion);
+        osc3.connect(g3); g3.connect(masterGain);
+        osc3.start(ctx.currentTime + inicio);
+        osc3.stop(ctx.currentTime + inicio + duracion);
+      }
+
+      // Secuencia: 6 pitidos graves y fuertes
+      // Frecuencias entre 120-220 Hz (grave) en lugar de 440-880 Hz (agudo)
+      const patron = [
+        [0.00, 180, 0.35],
+        [0.40, 160, 0.35],
+        [0.80, 180, 0.35],
+        [1.20, 140, 0.50],
+        [1.75, 180, 0.35],
+        [2.15, 160, 0.55],
+      ];
+      patron.forEach(([t, f, d]) => sonar(t, f, d));
+
+    } catch(e) { console.log("Audio no disponible", e); }
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // ACELERÓMETRO — Detección de jalón brusco
+  // ═══════════════════════════════════════════════════════
+  let accelPrevio = null;
+  let accelAlertaCooldown = false;
+  const UMBRAL_JALON = 25; // m/s² — jalón fuerte
+
+  function iniciarAcelerometro() {
+    const statusEl = document.getElementById("accel-status");
+
+    if (typeof DeviceMotionEvent === "undefined") {
+      console.log("Acelerómetro no disponible");
+      return;
+    }
+
+    // iOS 13+ requiere permiso explícito
+    if (typeof DeviceMotionEvent.requestPermission === "function") {
+      DeviceMotionEvent.requestPermission()
+        .then(perm => {
+          if (perm === "granted") escucharAcelerometro();
+          else console.log("Permiso de movimiento denegado");
+        }).catch(console.error);
+    } else {
+      escucharAcelerometro();
+    }
+
+    function escucharAcelerometro() {
+      if (statusEl) statusEl.classList.add("visible");
+
+      window.addEventListener("devicemotion", (e) => {
+        const a = e.accelerationIncludingGravity;
+        if (!a) return;
+
+        if (accelPrevio) {
+          const dx = Math.abs(a.x - accelPrevio.x);
+          const dy = Math.abs(a.y - accelPrevio.y);
+          const dz = Math.abs(a.z - accelPrevio.z);
+          const delta = Math.sqrt(dx*dx + dy*dy + dz*dz);
+
+          if (delta > UMBRAL_JALON && !accelAlertaCooldown) {
+            accelAlertaCooldown = true;
+            if (statusEl) { statusEl.textContent = "⚠️ Movimiento brusco detectado"; statusEl.classList.add("alerta"); }
+            setTimeout(() => {
+              accelAlertaCooldown = false;
+              if (statusEl) { statusEl.textContent = "📳 Vigilando movimiento"; statusEl.classList.remove("alerta"); }
+            }, 10000);
+            activarPanico();
+          }
+        }
+        accelPrevio = { x: a.x, y: a.y, z: a.z };
+      });
+    }
+  }
+
+  // Iniciar acelerómetro solo en móvil
+  if (esMobile) {
+    document.getElementById("mob-btn-panico").addEventListener("touchstart", () => {
+      if (!accelPrevio) iniciarAcelerometro();
+    }, { once: true });
+    setTimeout(iniciarAcelerometro, 1500);
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // NOTIFICACIONES DEL SISTEMA
+  // ═══════════════════════════════════════════════════════
+  let notifPermiso = false;
+  let ultimoReporteId = null;
+  let zonaRiesgoNotificada = null;
+
+  async function pedirPermisoNotificaciones() {
+    if (!('Notification' in window)) return false;
+    if (Notification.permission === 'granted') { notifPermiso = true; return true; }
+    if (Notification.permission === 'denied') return false;
+    const permiso = await Notification.requestPermission();
+    notifPermiso = permiso === 'granted';
+    return notifPermiso;
+  }
+
+  function enviarNotificacion(titulo, cuerpo, icono = '🛡') {
+    if (!notifPermiso) return;
+    try {
+      const n = new Notification(titulo, {
+        body: cuerpo,
+        icon: 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>' + icono + '</text></svg>',
+        badge: 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡</text></svg>',
+        vibrate: [200, 100, 200],
+        tag: titulo,
+        renotify: true,
+      });
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch(e) { console.log('Notificación no disponible', e); }
+  }
+
+  // ── 1. Polling: detectar nuevos reportes cada 10 segundos ─
+  async function verificarNuevosReportes() {
+    try {
+      const res = await fetch('/api/reportes');
+      const nuevos = await res.json();
+
+      if (nuevos.length === 0) { ultimoReporteId = null; return; }
+
+      const masReciente = nuevos[0]; // ordenados por fecha DESC
+
+      // Primera carga — solo guardar referencia sin notificar
+      if (ultimoReporteId === null) {
+        ultimoReporteId = masReciente.id;
+        return;
+      }
+
+      // Si hay reportes más nuevos que el último conocido
+      const nuevosReportes = nuevos.filter(r => r.id > ultimoReporteId);
+      if (nuevosReportes.length === 0) return;
+
+      ultimoReporteId = masReciente.id;
+
+      nuevosReportes.forEach(r => {
+        const esPanico = r.descripcion && (
+          r.descripcion.includes('pánico') ||
+          r.descripcion.includes('panico') ||
+          r.descripcion.includes('brusco')
+        );
+
+        if (esPanico) {
+          // Notificación urgente de pánico
+          enviarNotificacion(
+            '🚨 ¡ALERTA DE PÁNICO!',
+            r.descripcion + ' — ' + (r.hora || '') + ' por ' + (r.username || 'usuario'),
+            '🚨'
+          );
+          reproducirAlerta();
+        } else {
+          // Notificación normal de reporte
+          enviarNotificacion(
+            '⚠️ Nuevo incidente reportado',
+            r.tipo + ' en la zona — ' + (r.hora || '') + ' por ' + (r.username || 'usuario'),
+            '⚠️'
+          );
+        }
+      });
+
+      // Actualizar mapa con nuevos reportes
+      reportes = nuevos;
+      renderReportes();
+      renderMarcadores();
+      actualizarStats();
+
+    } catch(e) { console.log('Error verificando reportes', e); }
+  }
+
+  // ── 2. Notificación de zona de riesgo por GPS ─────────────
+  function verificarZonaRiesgo(lat, lng) {
+    if (!reportes.length) return;
+
+    // Contar reportes cercanos (radio ~100m)
+    const cercanos = reportes.filter(r => {
+      const dlat = (r.lat - lat) * 111000;
+      const dlng = (r.lng - lng) * 111000 * Math.cos(lat * Math.PI / 180);
+      return Math.sqrt(dlat*dlat + dlng*dlng) < 100;
+    });
+
+    if (cercanos.length === 0) { zonaRiesgoNotificada = null; return; }
+
+    const nivelRiesgo = cercanos.length >= 5 ? 'ALTO' : cercanos.length >= 2 ? 'MEDIO' : null;
+    if (!nivelRiesgo) { zonaRiesgoNotificada = null; return; }
+
+    // Evitar spam — solo notificar una vez por zona
+    const zonaKey = Math.floor(lat/0.001) + '_' + Math.floor(lng/0.001);
+    if (zonaRiesgoNotificada === zonaKey) return;
+    zonaRiesgoNotificada = zonaKey;
+
+    const emoji = nivelRiesgo === 'ALTO' ? '🔴' : '🟡';
+    enviarNotificacion(
+      emoji + ' Zona de riesgo ' + nivelRiesgo,
+      'Hay ' + cercanos.length + ' incidente(s) reportado(s) cerca de tu ubicación. ¡Ten cuidado!',
+      emoji
+    );
+    showToast(emoji + ' Zona de riesgo ' + nivelRiesgo + ' — ' + cercanos.length + ' incidentes cercanos', true);
+  }
+
+  // ── 3. Notificación al activar pánico ─────────────────────
+  function notificarPanico() {
+    enviarNotificacion(
+      '🆘 Pánico activado',
+      'Tu alerta fue registrada y enviada. Mantén la calma.',
+      '🆘'
+    );
+  }
+
+  // Hook pánico → notificación
+  const _registrarAlertaOriginal = registrarAlerta;
+  async function registrarAlerta(lat, lng, descripcion) {
+    await _registrarAlertaOriginal(lat, lng, descripcion);
+    notificarPanico();
+  }
+
+  // Hook GPS → verificar zona de riesgo
+  const _localizarmeOriginal = localizarme;
+  function localizarme(tipo) {
+    _localizarmeOriginal(tipo);
+    // Después de obtener ubicación, verificar zona
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        verificarZonaRiesgo(pos.coords.latitude, pos.coords.longitude);
+      }, null, { enableHighAccuracy: true, timeout: 8000 });
+    }
+  }
+
+  // ── Iniciar sistema de notificaciones ─────────────────────
+  async function iniciarNotificaciones() {
+    const ok = await pedirPermisoNotificaciones();
+    if (ok) {
+      showToast('🔔 Notificaciones activadas');
+      // Polling cada 10 segundos
+      await verificarNuevosReportes(); // primera carga sin notificar
+      setInterval(verificarNuevosReportes, 10000);
+    } else {
+      showToast('🔕 Activa las notificaciones para recibir alertas', true);
+    }
+  }
+
+  // Pedir permiso automáticamente al cargar (requiere interacción previa del usuario)
+  document.addEventListener('click', () => {
+    if (!notifPermiso && Notification.permission === 'default') {
+      iniciarNotificaciones();
+    }
+  }, { once: true });
+
+  // Si ya tiene permiso, iniciar directo
+  if (Notification.permission === 'granted') {
+    notifPermiso = true;
+    setTimeout(async () => {
+      await verificarNuevosReportes();
+      setInterval(verificarNuevosReportes, 10000);
+    }, 2000);
+  }
+</script>
+</body>
+</html>
